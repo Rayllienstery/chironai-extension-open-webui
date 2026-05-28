@@ -1,0 +1,46 @@
+name: Build release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Manifest version without leading v"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+  artifact-metadata: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: v${{ inputs.version }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Validate extension
+        run: python scripts/validate_extension.py
+      - name: Build release archive
+        run: |
+          mkdir -p dist
+          artifact="chironai-extension-open-webui-v${{ inputs.version }}.zip"
+          zip -r "dist/${artifact}" . \
+            -x ".git/*" \
+            -x "dist/*" \
+            -x "*/__pycache__/*" \
+            -x "*.pyc"
+          (cd dist && sha256sum "${artifact}" > "${artifact}.sha256")
+      - uses: actions/attest@v4
+        with:
+          subject-path: dist/*.zip
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "v${{ inputs.version }}" dist/*.zip dist/*.sha256 --clobber
+
